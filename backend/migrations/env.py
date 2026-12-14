@@ -10,7 +10,11 @@ from app import models  # noqa: F401 - register metadata
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
-config.set_main_option("sqlalchemy.url", _database_url(os.getenv("DATABASE_URL", "sqlite:///./authweave.db")))
+
+# ConfigParser treats "%" as interpolation syntax. Escape it before storing a
+# URL (for example, a database password containing "%") in alembic.ini options.
+database_url = _database_url(os.getenv("DATABASE_URL", "sqlite:///./authweave.db"))
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 
