@@ -253,18 +253,47 @@ git push -u origin main
 
 Replace `<YOUR_GITHUB_USERNAME>` with your GitHub username. The `.env` file is ignored by Git; never force-add it.
 
-## Deployment to Render
+## Deployment to Render + Neon Free
 
-1. Push this repository to your own GitHub account.
-2. In Render, create a **New + → Blueprint** and connect the repository.
-3. Render reads `render.yaml`. It provisions a free web service and a small persistent PostgreSQL instance (`0.1c-256mb`).
-4. Enter `BOOTSTRAP_ADMIN_EMAIL` and a unique `BOOTSTRAP_ADMIN_PASSWORD` when prompted. The Blueprint generates `SECRET_KEY` and `EVIDENCE_SIGNING_SECRET` values.
-5. Deploy. The container entrypoint runs `alembic upgrade head`, then starts Uvicorn. The frontend is already built into the image.
-6. Open the generated `onrender.com` URL and sign in with the bootstrap administrator credentials.
+AuthWeave's portfolio deployment uses a **Render Free web service** and **Neon Free PostgreSQL**. The Render Blueprint does not create a Render database; it asks you to supply the external `DATABASE_URL` as a secret. This avoids provisioning a paid Render database.
 
-**Cost and free-tier caveat:** The Blueprint uses a free web service, but the PostgreSQL plan is a paid small plan to avoid the Render free database's 30-day expiry. Render currently documents the free Postgres database as expiring after 30 days. The small paid database plan is listed as `0.1c-256mb`; verify current pricing in the Render Dashboard before provisioning. A free web instance may spin down when idle. See [Render free-instance limitations](https://render.com/docs/free) and [Render compute plans](https://render.com/docs/compute-plans).
+### 1. Create the Neon database
 
-For a fully free temporary preview, change the database plan to `free`, understanding that the database expires after 30 days and is not suitable for persistent project data.
+1. Sign in at [Neon Console](https://console.neon.tech/).
+2. Create a project named `authweave`.
+3. Choose the **Free** plan.
+4. Choose **AWS Asia Pacific 1 (Singapore / ap-southeast-1)** to keep the database close to the Render Singapore service.
+5. After provisioning, open **Connect** and enable **Connection pooling**.
+6. Copy the pooled PostgreSQL connection string. It should be a PostgreSQL URL with TLS enabled (normally `sslmode=require`). Keep this value private; do not commit it or paste it into issues or chat.
+
+Neon's Free plan currently includes 100 CU-hours per project per month, 1 GB of PostgreSQL storage per project, 5 GB of public network transfer, and automatic compute scale-to-zero after 5 minutes of inactivity. Limits can change; check Neon's current [Free plan limits](https://neon.com/docs/introduction/plans).
+
+### 2. Approve the Render Blueprint
+
+1. Open the [AuthWeave Blueprint sync](https://dashboard.render.com/blueprint/exs-dcfs7rnf3r2c739ua4i0/sync/exe-dcfs8sugekts73e7eoqg).
+2. Review the proposed resource: one **Free** Docker web service named `authweave` in Singapore. No Render Postgres database or paid worker is included.
+3. Approve the sync. When asked for manual environment variables, enter:
+   - `DATABASE_URL`: the pooled Neon connection string from Step 1.
+   - `BOOTSTRAP_ADMIN_EMAIL`: an email-shaped administrator username you will use to sign in (for example, an address you control).
+   - `BOOTSTRAP_ADMIN_PASSWORD`: a new unique password of at least 12 characters. Store it in a password manager.
+4. Render generates `SECRET_KEY` and `EVIDENCE_SIGNING_SECRET` automatically.
+5. Wait for the web service to deploy and pass the `/healthz` health check.
+
+If you approve the sync before entering the manual values, the first deployment will fail until you add them in the service's Environment page and redeploy.
+
+### 3. Sign in and verify
+
+Open the `.onrender.com` URL shown on the Render service page. Sign in with the bootstrap administrator email and password you configured above. Load the synthetic demo scenario and verify the dashboard, graph, detections, investigations, and evidence verification.
+
+### Cost and free-tier caveats
+
+- Render Free web services spin down after 15 minutes without inbound traffic; the first request after idle can take about a minute to wake the service.
+- Render's free web filesystem is ephemeral. AuthWeave stores relational records and uploaded evidence in PostgreSQL, not on the service filesystem.
+- Neon Free compute scales to zero after 5 minutes idle, so the first database operation after inactivity may also be slower.
+- Neon Free has storage, compute-hour and egress quotas. Monitor usage in the Neon Console. When a quota is exhausted, database compute can be suspended until the next billing period or plan change.
+- Render Free is intended for hobby projects and previews, not production workloads. This deployment is a public portfolio demo, not a production service for real organizational logs or sensitive evidence.
+
+For details, see [Render Free instance limitations](https://render.com/docs/free) and [Neon Free plan limits](https://neon.com/docs/introduction/plans).
 
 ### Enabling cloud background workers
 
