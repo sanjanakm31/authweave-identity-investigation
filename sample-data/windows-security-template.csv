@@ -1,0 +1,4 @@
+event_id,timestamp,actor_user,target_user,source_ip,hostname,logon_id,group_name,outcome
+4625,2026-12-14T08:10:00Z,analyst01,analyst01,198.51.100.25,WS-01,0x0,,failure
+4624,2026-12-14T08:12:00Z,analyst01,analyst01,198.51.100.25,WS-01,0x4B2,,success
+4728,2026-12-14T08:15:00Z,admin01,analyst01,,,0x22,Domain Admins,success
