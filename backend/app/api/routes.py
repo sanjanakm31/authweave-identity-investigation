@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from functools import lru_cache
+
 import hashlib
 import hmac
 import json
@@ -155,6 +157,49 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(get_current_us
         "severity": severity, "trend": trend,
         "recent_detections": [serialize_detection(item) for item in latest_detections],
     }
+
+
+@router.get("/preview")
+@lru_cache(maxsize=1)
+def portfolio_preview():
+    """Build a public snapshot from the bundled scenario in an isolated database."""
+    from sqlalchemy import create_engine
+
+    from app.db import Base
+
+    engine = create_engine("sqlite://")
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            reviewer = User(email="preview@authweave.local", display_name="Portfolio visitor",
+                            role="viewer", password_hash="preview-only")
+            db.add(reviewer)
+            db.flush()
+            load_demo_data(db, reviewer)
+            run_detection(db)
+            findings = list(db.scalars(select(Detection).order_by(Detection.rule_id)).all())
+            event_rows = list(db.scalars(select(SecurityEvent).order_by(SecurityEvent.occurred_at.desc())).all())
+            scenario_findings = [item for item in findings if item.rule_id in {"AUTH-001", "AUTH-002", "ID-002"}]
+            source_ids = {item for finding in scenario_findings for item in finding.event_ids}
+            case = Investigation(
+                title="Suspicious sign-in and privilege change",
+                description="Review repeated failed logons, a confirmed sign-in and a later group membership change in the synthetic timeline.",
+                priority="high", detection_ids=[item.id for item in scenario_findings],
+                event_ids=sorted(source_ids), created_by=reviewer.id,
+                notes=[{"author": "Sample analyst", "body": "Verify the successful logon and the authorization for the group change before drawing a conclusion.",
+                        "created_at": datetime.now(timezone.utc).isoformat()}],
+            )
+            db.add(case)
+            db.flush()
+            return {
+                "dashboard": dashboard(db, reviewer),
+                "graph": build_identity_graph(db),
+                "detections": [serialize_detection(item) for item in findings],
+                "events": [serialize_event(item) for item in event_rows],
+                "case": investigation_detail(case.id, db, reviewer),
+            }
+    finally:
+        engine.dispose()
 
 
 @router.post("/demo/load")

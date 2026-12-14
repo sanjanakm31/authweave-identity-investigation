@@ -31,19 +31,28 @@ def build_identity_graph(db: Session, limit: int = 1500) -> dict[str, Any]:
     for event in events:
         actor = event.actor_user or event.target_user
         target = event.target_user
-        if event.source_ip and actor:
+        logon_observed = event.event_code in {"4624", "4625", "4648"}
+        successful_logon = event.event_code == "4624" and event.outcome == "success"
+        failed_logon = event.event_code == "4625" or event.outcome == "failure"
+        if event.source_ip and actor and logon_observed:
             ip_id = f"ip:{event.source_ip}"
             user_id = f"user:{actor.lower()}"
             node(ip_id, event.source_ip, "ip")
             node(user_id, actor, "user")
-            edge(ip_id, user_id, "AUTHENTICATED_TO", event)
+            relation = "AUTHENTICATED_TO" if successful_logon else (
+                "FAILED_LOGON" if failed_logon else "ATTEMPTED_LOGON"
+            )
+            edge(ip_id, user_id, relation, event)
         if event.hostname and actor:
             user_id = f"user:{actor.lower()}"
             host_id = f"host:{event.hostname.lower()}"
             node(user_id, actor, "user")
             node(host_id, event.hostname, "device")
-            edge(user_id, host_id, "ACCESSED_DEVICE", event)
-        if event.logon_id and actor:
+            relation = "ACCESSED_DEVICE" if successful_logon else (
+                "ATTEMPTED_LOGON_ON" if logon_observed else "OBSERVED_ON_DEVICE"
+            )
+            edge(user_id, host_id, relation, event)
+        if successful_logon and actor and event.logon_id and event.logon_id.strip().lower() not in {"", "0", "0x0", "-"}:
             user_id = f"user:{actor.lower()}"
             session_id = f"session:{(event.hostname or 'unknown').lower()}:{event.logon_id}"
             node(user_id, actor, "user")

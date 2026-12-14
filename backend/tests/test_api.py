@@ -103,3 +103,34 @@ def test_authenticated_api_workflow():
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+
+
+def test_public_preview_uses_only_synthetic_events_and_correct_graph_labels():
+    def block_workspace_database():
+        raise AssertionError("The public preview must not open the workspace database.")
+
+    app.dependency_overrides[get_db] = block_workspace_database
+    try:
+        with TestClient(app) as client:
+            response = client.get("/api/v1/preview")
+            assert response.status_code == 200, response.text
+            assert client.post("/api/v1/preview").status_code == 405
+    finally:
+        app.dependency_overrides.clear()
+
+    preview = response.json()
+    events = {event["id"]: event for event in preview["events"]}
+    assert len(events) == preview["dashboard"]["metrics"]["total_events"] == 15
+    assert all(event["source_type"] == "demo" for event in events.values())
+    assert preview["case"]["events"]
+    assert set(preview["case"]["event_ids"]).issubset(events)
+    edges = [item["data"] for item in preview["graph"]["elements"]["edges"]]
+    successful_relations = {"AUTHENTICATED_TO", "ACCESSED_DEVICE", "ESTABLISHED_SESSION"}
+    assert any(edge["relation"] == "FAILED_LOGON" for edge in edges)
+    assert any(edge["relation"] == "ESTABLISHED_SESSION" for edge in edges)
+    for edge in edges:
+        if edge["relation"] in successful_relations:
+            assert all(events[item]["event_code"] == "4624" and events[item]["outcome"] == "success"
+                       for item in edge["event_ids"])
+    assert not any(node["data"]["label"] == "Session 0x0"
+                   for node in preview["graph"]["elements"]["nodes"])

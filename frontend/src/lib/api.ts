@@ -1,3 +1,5 @@
+import { PREVIEW_SESSION, readPreview } from './preview';
+
 export type User = { id: string; email: string; display_name: string; role: 'admin' | 'analyst' | 'viewer' };
 export type Detection = {
   id: string; rule_id: string; title: string; severity: string; status: string; summary: string;
@@ -18,6 +20,7 @@ export type Investigation = {
 export type GraphPayload = { elements: { nodes: Array<{ data: Record<string, unknown> }>; edges: Array<{ data: Record<string, unknown> }> }; stats: { nodes: number; edges: number; event_count: number; entity_types: Record<string, number> } };
 
 export async function api<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+  if (token === PREVIEW_SESSION) return await readPreview(path, init.method) as T;
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');

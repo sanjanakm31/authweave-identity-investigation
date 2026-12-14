@@ -1,7 +1,9 @@
 # AuthWeave
 
 **Identity Threat Intelligence & Attack-Chain Reconstruction**  
-*Connect the evidence. Uncover the attack.*
+**[Explore the live demo](https://authweave-vc1r.onrender.com/)** · **[Watch the investigation walkthrough](https://authweave-vc1r.onrender.com/demo/authweave-walkthrough.mp4)**
+
+Choose **Explore public demo** to open a read-only workspace with a synthetic investigation. Start with **Detections**, review a finding, and open a source event. **Identity graph** labels failed logons separately from confirmed sign-ins. **Investigations** opens a prepared case with a timeline and sample analyst notes. The preview runs from a separate in-memory dataset and requires no account.
 
 AuthWeave is a defensive security investigation platform. It ingests Windows Security Event data and structured JSON/CSV records, normalizes them into a common event model, correlates identity activity, constructs an interactive relationship graph, and presents explainable findings with references to the underlying evidence.
 
@@ -39,7 +41,7 @@ AuthWeave is a defensive security investigation platform. It ingests Windows Sec
 - Pytest coverage for core normalization, hashing and detection behaviour.
 - Secure response headers, upload limits, validation, JSON-structured application logs and a health endpoint.
 - Optional OpenTelemetry FastAPI tracing through an OTLP/HTTP collector; tracing stays disabled unless an exporter endpoint is configured.
-- Render Blueprint for a Docker web service and persistent PostgreSQL database.
+- Render Blueprint for a Docker web service using external PostgreSQL.
 
 ## Detection rules included
 
@@ -197,6 +199,7 @@ Interactive OpenAPI docs: `/api/docs` (after deployment).
 |---|---|---|
 | POST | `/api/v1/auth/login` | Obtain a short-lived access token |
 | GET | `/api/v1/auth/me` | Current account |
+| GET | `/api/v1/preview` | Public synthetic snapshot |
 | POST | `/api/v1/users` | Create user (admin only) |
 | GET | `/api/v1/dashboard` | Workspace metrics |
 | POST | `/api/v1/demo/load` | Load synthetic sample scenario |
@@ -216,7 +219,7 @@ Interactive OpenAPI docs: `/api/docs` (after deployment).
 | GET | `/api/v1/audit/verify` | Verify application audit hash chain |
 | GET | `/healthz` | Container health check (no authentication) |
 
-All `/api/v1` endpoints other than login require a bearer access token. `viewer` accounts are read-only; `analyst` and `admin` can ingest evidence and manage cases; only `admin` can create accounts.
+All `/api/v1` endpoints other than login and the synthetic preview require a bearer access token. `viewer` accounts are read-only; `analyst` and `admin` can ingest evidence and manage cases; only `admin` can create accounts.
 
 ## Environment variables
 

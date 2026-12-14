@@ -37,4 +37,4 @@
 - Source event data can be incomplete, delayed, duplicated or manipulated before ingestion.
 - Hashing an uploaded file proves consistency of the bytes retained by AuthWeave; it does not prove the source host was trustworthy or the logs were complete.
 - The demo does not execute response actions and does not connect to production identity directories.
-- Render free web instances can sleep. The database in `render.yaml` is intentionally a small paid plan so the free Postgres 30-day expiration is avoided.
+- The portfolio deployment uses a Render web service and external Neon PostgreSQL. The public preview uses a separate in-memory database seeded solely with the bundled synthetic scenario.
