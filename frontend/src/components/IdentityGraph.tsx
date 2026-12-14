@@ -207,24 +207,27 @@ export default function IdentityGraph({ graph, onSelect }: Props) {
         layout: { name: 'preset', fit: false },
         style: [
           { selector: 'node', style: {
-            'background-color': '#747b61', 'border-width': 1.3, 'border-color': '#a4aa8b',
-            color: '#f1efe7', label: 'data(label)', 'font-size': 10, 'font-weight': 500,
+            'background-color': '#36598c', 'border-width': 1.3, 'border-color': '#6e9bd2',
+            color: '#f2f7ff', label: 'data(label)', 'font-size': 10, 'font-weight': 500,
             'text-wrap': 'ellipsis', 'text-max-width': '118px', width: 116, height: 43,
             shape: 'round-rectangle', 'text-valign': 'center', 'text-halign': 'center',
             'overlay-opacity': 0, 'text-outline-width': 0,
           } },
-          { selector: 'node[kind = "user"]', style: { 'background-color': '#687353', 'border-color': '#aab28d', width: 124, height: 46 } },
-          { selector: 'node[kind = "ip"]', style: { 'background-color': '#626253', 'border-color': '#aaa58d', width: 112, height: 40 } },
-          { selector: 'node[kind = "device"]', style: { 'background-color': '#536b5b', 'border-color': '#9bac9a', width: 118, height: 42 } },
-          { selector: 'node[kind = "group"]', style: { 'background-color': '#806947', 'border-color': '#bda477', width: 118, height: 42 } },
-          { selector: 'node[kind = "session"]', style: { 'background-color': '#665b63', 'border-color': '#a999a5', width: 118, height: 40 } },
+          { selector: 'node[kind = "user"]', style: { 'background-color': '#264d83', 'border-color': '#81b4ff', width: 124, height: 46 } },
+          { selector: 'node[kind = "ip"]', style: { 'background-color': '#304765', 'border-color': '#8eafd2', width: 112, height: 40 } },
+          { selector: 'node[kind = "device"]', style: { 'background-color': '#205253', 'border-color': '#7dd7ca', width: 118, height: 42 } },
+          { selector: 'node[kind = "group"]', style: { 'background-color': '#664926', 'border-color': '#efbc76', width: 118, height: 42 } },
+          { selector: 'node[kind = "session"]', style: { 'background-color': '#4e4175', 'border-color': '#bea8f5', width: 118, height: 40 } },
           { selector: 'edge', style: {
-            width: 1.25, 'line-color': '#858575', 'target-arrow-color': '#858575',
+            width: 1.25, 'line-color': '#738eaf', 'target-arrow-color': '#738eaf',
             'target-arrow-shape': 'triangle', 'arrow-scale': 0.7, 'curve-style': 'bezier',
             opacity: 0.76, label: '', 'overlay-opacity': 0,
           } },
-          { selector: 'node:selected', style: { 'border-width': 3, 'border-color': '#d3ad78', 'background-color': '#858a68' } },
-          { selector: 'edge:selected', style: { width: 2.5, 'line-color': '#d3ad78', 'target-arrow-color': '#d3ad78', opacity: 1 } },
+          { selector: 'edge[relation = "FAILED_LOGON"], edge[relation = "ATTEMPTED_LOGON_ON"]', style: {
+            'line-style': 'dashed', 'line-color': '#f09ba9', 'target-arrow-color': '#f09ba9',
+          } },
+          { selector: 'node:selected', style: { 'border-width': 3, 'border-color': '#a1cbff', 'background-color': '#3868ac' } },
+          { selector: 'edge:selected', style: { width: 2.5, 'line-color': '#a1cbff', 'target-arrow-color': '#a1cbff', opacity: 1 } },
         ],
       });
 
@@ -266,12 +269,12 @@ export default function IdentityGraph({ graph, onSelect }: Props) {
         <label className="graph-network-picker">
           <span>NETWORK</span>
           <select value={safeScope} onChange={(event) => setScope(Number(event.target.value))} aria-label="Choose connected network">
-            {components.map((component, index) => <option key={`network-${index}`} value={index}>{index === 0 ? 'Largest network' : `Network ${index + 1}`} Â· {component.length} entities</option>)}
-            {components.length > 1 && <option value={-1}>All networks Â· {totalNodes} entities</option>}
+            {components.map((component, index) => <option key={`network-${index}`} value={index}>{index === 0 ? 'Largest network' : `Network ${index + 1}`} · {component.length} entities</option>)}
+            {components.length > 1 && <option value={-1}>All networks · {totalNodes} entities</option>}
           </select>
         </label>
         <div className="graph-view-actions">
-          <button type="button" onClick={() => zoom(0.85)} aria-label="Zoom out" title="Zoom out">âˆ’</button>
+          <button type="button" onClick={() => zoom(0.85)} aria-label="Zoom out" title="Zoom out">−</button>
           <button type="button" onClick={() => zoom(1.18)} aria-label="Zoom in" title="Zoom in">+</button>
           <button type="button" onClick={fit}>Fit</button>
           <button type="button" onClick={reset}>Reset view</button>
@@ -279,9 +282,9 @@ export default function IdentityGraph({ graph, onSelect }: Props) {
       </div>
       <div className="graph-view-caption">
         <span>{safeScope === -1 ? 'All connected networks' : components.length ? `Network ${safeScope + 1} of ${components.length}` : 'No network selected'}</span>
-        <span>{visibleNodes.length} of {totalNodes} entities Â· {visibleEdges.length} relationships</span>
+        <span>{visibleNodes.length} of {totalNodes} entities · {visibleEdges.length} relationships</span>
         {safeScope !== -1 && components.length > 1 && <span className="graph-cluster-note">Other networks remain separate</span>}
-        <span className="graph-fixed-note">Fixed layout Â· select an item to inspect</span>
+        <span className="graph-fixed-note">Fixed layout · select an item to inspect</span>
       </div>
       <div className="graph-canvas-stage">
         <div className="graph-canvas graph-canvas-refined" ref={container} aria-label="Fixed-layout identity relationship graph" />

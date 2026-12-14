@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import IdentityGraph from './components/IdentityGraph';
+import { PREVIEW_SESSION } from './lib/preview';
+const IdentityGraph = lazy(() => import('./components/IdentityGraph'));
 import { api, formatTime, relativeTime, type Detection, type GraphPayload, type Investigation, type SecurityEvent, type User } from './lib/api';
 
 type View = 'overview' | 'graph' | 'detections' | 'events' | 'investigations' | 'evidence';
@@ -25,13 +26,20 @@ function App() {
   const [toast, setToast] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [evidenceId, setEvidenceId] = useState('');
+  const isPreview = token === PREVIEW_SESSION;
+  const canEdit = Boolean(user && user.role !== 'viewer');
+  const openPreview = () => {
+    setToken(PREVIEW_SESSION);
+    setUser({ id: 'preview', email: '', display_name: 'Portfolio visitor', role: 'viewer' });
+  };
 
   const notify = useCallback((message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(''), 3600);
   }, []);
 
-  const signOut = () => { setToken(''); setUser(null); setView('overview'); };
+  const signOut = () => { setToken(''); setUser(null); setEvidenceId(''); setView('overview'); };
 
   const loadDemo = async () => {
     if (!token) return;
@@ -44,39 +52,40 @@ function App() {
     finally { setBusy(false); }
   };
 
-  if (!token || !user) return <Login onLogin={(access, profile) => { setToken(access); setUser(profile); }} />;
+  if (!token || !user) return <Login onPreview={openPreview} onLogin={(access, profile) => { setToken(access); setUser(profile); }} />;
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand-lockup"><div className="brand-mark"><span>aw</span><i /></div><div><div className="brand-name">authweave</div><div className="brand-sub">IDENTITY INTELLIGENCE</div></div></div>
-        <div className="workspace-switch"><div className="workspace-avatar">A</div><div className="workspace-copy"><strong>Analyst workspace</strong><span>DEMO ENVIRONMENT</span></div><span className="chevron">⌄</span></div>
+        <div className="workspace-switch"><div className="workspace-avatar">A</div><div className="workspace-copy"><strong>Analyst workspace</strong><span>{isPreview ? 'SYNTHETIC PREVIEW' : 'SECURE WORKSPACE'}</span></div><span className="chevron">⌄</span></div>
         <nav className="side-nav">
-          {nav.map((item) => <div key={item.id}>
+          {nav.filter(item => !isPreview || item.id !== 'evidence').map((item) => <div key={item.id}>
             {item.section && <div className="nav-section">{item.section}</div>}
-            <button className={`nav-item ${view === item.id ? 'active' : ''}`} onClick={() => setView(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span>{item.id === 'detections' && <span className="nav-dot" />}</button>
+            <button aria-label={item.label} className={`nav-item ${view === item.id ? 'active' : ''}`} onClick={() => setView(item.id)}><span className="nav-icon">{item.icon}</span><span>{item.label}</span>{item.id === 'detections' && <span className="nav-dot" />}</button>
           </div>)}
         </nav>
-        <div className="sidebar-bottom"><div className="system-status"><span className="pulse-dot" /><span>All systems operational</span></div><div className="side-profile"><div className="profile-avatar">{user.display_name.slice(0, 1).toUpperCase()}</div><div className="profile-copy"><strong>{user.display_name}</strong><span>{user.role.toUpperCase()}</span></div><button className="icon-button" title="Sign out" onClick={signOut}>↗</button></div></div>
+        <div className="sidebar-bottom"><div className="system-status"><span className="pulse-dot" /><span>All systems operational</span></div><div className="side-profile"><div className="profile-avatar">{user.display_name.slice(0, 1).toUpperCase()}</div><div className="profile-copy"><strong>{user.display_name}</strong><span>{user.role.toUpperCase()}</span></div><button className="icon-button" title={isPreview ? "Exit preview" : "Sign out"} onClick={signOut}>↗</button></div></div>
       </aside>
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumb"><span>AuthWeave</span><b>/</b><strong>{nav.find((item) => item.id === view)?.label}</strong></div><div className="top-actions"><span className="environment-pill"><i /> DEMO</span><button className="top-icon" title="Refresh" onClick={() => setRefreshKey((n) => n + 1)}>↻</button><div className="top-avatar">{user.display_name.slice(0, 1).toUpperCase()}</div></div></header>
+        <header className="topbar"><div className="breadcrumb"><span>AuthWeave</span><b>/</b><strong>{nav.find((item) => item.id === view)?.label}</strong></div><div className="top-actions"><span className="environment-pill"><i /> {isPreview ? 'READ-ONLY PREVIEW' : 'WORKSPACE'}</span><button className="top-icon" title="Refresh" onClick={() => setRefreshKey((n) => n + 1)}>↻</button><div className="top-avatar">{user.display_name.slice(0, 1).toUpperCase()}</div></div></header>
         <div className="page-wrap">
-          {view === 'overview' && <Overview token={token} refreshKey={refreshKey} onLoadDemo={loadDemo} busy={busy} onNavigate={setView} />}
-          {view === 'graph' && <GraphPage token={token} refreshKey={refreshKey} />}
-          {view === 'detections' && <DetectionsPage token={token} refreshKey={refreshKey} notify={notify} onChanged={() => setRefreshKey((n) => n + 1)} />}
-          {view === 'events' && <EventsPage token={token} notify={notify} />}
-          {view === 'investigations' && <InvestigationsPage token={token} refreshKey={refreshKey} notify={notify} />}
+          {view === 'overview' && <Overview token={token} refreshKey={refreshKey} onLoadDemo={canEdit ? loadDemo : undefined} preview={isPreview} busy={busy} onNavigate={setView} />}
+          {view === 'graph' && <GraphPage token={token} refreshKey={refreshKey} onEvidence={setEvidenceId} />}
+          {view === 'detections' && <DetectionsPage canEdit={canEdit} onEvidence={setEvidenceId} token={token} refreshKey={refreshKey} notify={notify} onChanged={() => setRefreshKey((n) => n + 1)} />}
+          {view === 'events' && <EventsPage canEdit={canEdit} onEvidence={setEvidenceId} token={token} notify={notify} />}
+          {view === 'investigations' && <InvestigationsPage canEdit={canEdit} preview={isPreview} onEvidence={setEvidenceId} token={token} refreshKey={refreshKey} notify={notify} />}
           {view === 'evidence' && <EvidencePage token={token} refreshKey={refreshKey} notify={notify} />}
         </div>
         <footer className="app-footer"><span>AUTHWEAVE <b>·</b> IDENTITY THREAT INTELLIGENCE</span><span>DEFENSIVE SECURITY RESEARCH <b>·</b> {new Date().getFullYear()}</span></footer>
       </main>
+      {evidenceId && <EventEvidence key={evidenceId} id={evidenceId} token={token} onClose={() => setEvidenceId('')} />}
       {toast && <div className="toast"><span className="toast-check">✓</span>{toast}</div>}
     </div>
   );
 }
 
-function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
+function Login({ onLogin, onPreview }: { onLogin: (token: string, user: User) => void; onPreview: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -92,7 +101,7 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
           ? detail.map((item: any) => {
               const location = Array.isArray(item?.loc) ? item.loc.join('.') : 'request';
               return `${location}: ${item?.msg ?? 'Invalid value'}`;
-            }).join(' Â· ')
+            }).join(' · ')
           : typeof detail === 'string' ? detail : 'Unable to sign in.';
         throw new Error(message);
       }
@@ -103,12 +112,12 @@ function Login({ onLogin }: { onLogin: (token: string, user: User) => void }) {
   return <div className="login-screen">
     <div className="login-visual"><div className="login-brand brand-lockup"><div className="brand-mark"><span>aw</span><i /></div><div><div className="brand-name">authweave</div><div className="brand-sub">IDENTITY INTELLIGENCE</div></div></div>
       <div className="visual-grid" /><div className="visual-orbit orbit-one" /><div className="visual-orbit orbit-two" />
-      <div className="login-hero"><div className="eyebrow"><span className="pulse-dot" /> DEFENSIVE SECURITY PLATFORM</div><h1>See the connections.<br/><em>Understand the threat.</em></h1><p>Turn fragmented identity signals into explainable attack chains and evidence-backed investigations.</p><div className="hero-stats"><div><strong>01</strong><span>INGEST</span></div><i /><div><strong>02</strong><span>CONNECT</span></div><i /><div><strong>03</strong><span>INVESTIGATE</span></div></div></div>
-      <div className="visual-caption">IDENTITY EVENTS <span>—</span> RELATIONSHIPS <span>—</span> EVIDENCE</div>
+      <div className="login-hero"><div className="eyebrow"><span className="pulse-dot" /> DEFENSIVE SECURITY PLATFORM</div><h1>See the connections.<br/><em>Understand the threat.</em></h1><p>Review identity signals, trace findings to source events, and document your investigation.</p><div className="launch-preview"><button className="primary-button" onClick={onPreview}>Explore public demo <span aria-hidden="true">→</span></button><span>Read-only investigation with fictional data.</span></div></div>
+
     </div>
     <div className="login-panel"><div className="login-form-wrap"><div className="mobile-brand brand-lockup"><div className="brand-mark"><span>aw</span><i /></div><div><div className="brand-name">authweave</div><div className="brand-sub">IDENTITY INTELLIGENCE</div></div></div><div className="form-kicker">SECURE WORKSPACE</div><h2>Welcome back</h2><p className="form-subtitle">Sign in to access your investigation workspace.</p>
-      <form onSubmit={submit}><label>Work email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required/><label>Password</label><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required/>{error && <div className="form-error">{error}</div>}<button className="primary-button login-button" disabled={busy}>{busy ? 'Authenticating…' : 'Sign in to workspace'} <span>→</span></button></form>
-      <div className="login-note"><span className="lock-icon">⌑</span><span>Protected workspace · Role-based access · Audit logged</span></div><div className="login-help">Use the administrator credentials configured during deployment. Local Docker credentials are listed in the README.</div>
+      <form onSubmit={submit}><label htmlFor="workspace-email">Work email</label><input id="workspace-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required/><label htmlFor="workspace-password">Password</label><input id="workspace-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required/>{error && <div className="form-error">{error}</div>}<button className="primary-button login-button" disabled={busy}>{busy ? 'Authenticating…' : 'Sign in to workspace'} <span>→</span></button></form>
+      <button className="secondary-button mobile-preview" onClick={onPreview}>Explore public demo →</button><div className="login-note"><span className="lock-icon">⌑</span><span>Protected workspace · Role-based access · Audit logged</span></div><div className="login-help">Use the account assigned to you by your workspace administrator.</div>
     </div><div className="login-panel-footer">AUTHWEAVE <span>·</span> VERSION 1.0.0</div></div>
   </div>;
 }
@@ -121,15 +130,15 @@ function MetricCard({ label, value, meta, tone = 'blue', glyph }: { label: strin
   return <div className="metric-card"><div className="metric-top"><span>{label}</span><span className={`metric-glyph ${tone}`}>{glyph}</span></div><div className="metric-value">{value.toLocaleString()}</div><div className="metric-meta"><span className={`metric-line ${tone}`} />{meta}</div></div>;
 }
 
-function Overview({ token, refreshKey, onLoadDemo, busy, onNavigate }: { token: string; refreshKey: number; onLoadDemo: () => void; busy: boolean; onNavigate: (view: View) => void }) {
+function Overview({ token, refreshKey, onLoadDemo, busy, onNavigate, preview }: { token: string; refreshKey: number; onLoadDemo?: () => void; preview: boolean; busy: boolean; onNavigate: (view: View) => void }) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
   useEffect(() => { setLoading(true); api<Dashboard>('/dashboard', token).then(setData).catch(() => setData(null)).finally(() => setLoading(false)); }, [token, refreshKey]);
   const max = Math.max(1, ...(data?.trend.map((item) => item.events) || [1]));
   return <>
-    <PageHeading eyebrow="SECURITY OPERATIONS / OVERVIEW" title="Good to see you." description="A connected view of identity activity, suspicious patterns and active investigations." action={<button className="primary-button" onClick={onLoadDemo} disabled={busy}>{busy ? 'Loading scenario…' : '＋ Load demo scenario'}</button>} />
-    <div className="notice-bar"><span className="notice-icon">✦</span><div><strong>Investigation workspace</strong><span>Dataset contains synthetic events using documentation-only IP ranges. No real identities or attacker infrastructure.</span></div><span className="notice-tag">SAFE DATASET</span></div>
-    <div className="section-label"><span>ENVIRONMENT SNAPSHOT</span><span>LIVE DATABASE COUNTS</span></div>
+    <PageHeading eyebrow="SECURITY OPERATIONS / OVERVIEW" title="Investigation overview" description="A connected view of identity activity, suspicious patterns and active investigations." action={onLoadDemo ? <button className="primary-button" onClick={onLoadDemo} disabled={busy}>{busy ? 'Loading scenario…' : '＋ Load demo scenario'}</button> : <button className="primary-button" onClick={() => onNavigate('investigations')}>{preview ? "Open sample investigation" : "Open investigations"} →</button>} />
+    {preview && <div className="notice-bar"><span className="notice-icon">✦</span><div><strong>Investigation workspace</strong><span>Dataset contains synthetic events using documentation-only IP ranges. No real identities or attacker infrastructure.</span></div></div>}
+    <div className="section-label"><span>ENVIRONMENT SNAPSHOT</span><span>{preview ? 'SYNTHETIC DATASET' : 'LIVE DATABASE COUNTS'}</span></div>
     <div className="metrics-grid">
       <MetricCard label="Security events" value={loading ? '—' : data?.metrics.total_events ?? 0} meta="Normalized records" glyph="▤" />
       <MetricCard label="Failed authentications" value={loading ? '—' : data?.metrics.failed_authentications ?? 0} meta="Across imported sources" tone="amber" glyph="↯" />
@@ -151,11 +160,11 @@ function Overview({ token, refreshKey, onLoadDemo, busy, onNavigate }: { token: 
 }
 
 function DetectionTable({ items, compact = false, onEmpty = 'No detections found.', onSelect }: { items: Detection[]; compact?: boolean; onEmpty?: string; onSelect?: (item: Detection) => void }) {
-  if (!items.length) return <div className="empty-state"><div className="empty-mark">â—Ž</div><strong>Nothing to review</strong><span>{onEmpty}</span></div>;
-  return <div className="table-scroll"><table className="data-table"><thead><tr><th>DETECTION</th><th>RULE</th><th>SEVERITY</th><th>STATUS</th><th>LAST SEEN</th>{!compact && <th>EVENTS</th>}{onSelect && <th>REVIEW</th>}</tr></thead><tbody>{items.map((item) => <tr key={item.id}><td><strong>{item.title}</strong><small>{item.summary}</small></td><td><code>{item.rule_id}</code></td><td><span className={`severity-pill ${item.severity}`}>{item.severity}</span></td><td><span className={`status-pill ${item.status}`}>{item.status.replace('_', ' ')}</span></td><td className="nowrap">{relativeTime(item.last_seen)}</td>{!compact && <td>{item.event_ids.length}</td>}{onSelect && <td><button className="row-review-button" onClick={() => onSelect(item)}>Review <span>â†’</span></button></td>}</tr>)}</tbody></table></div>;
+  if (!items.length) return <div className="empty-state"><div className="empty-mark">◎</div><strong>Nothing to review</strong><span>{onEmpty}</span></div>;
+  return <div className="table-scroll"><table className="data-table"><thead><tr><th>DETECTION</th><th>RULE</th><th>SEVERITY</th><th>STATUS</th><th>LAST SEEN</th>{!compact && <th>EVENTS</th>}{onSelect && <th>REVIEW</th>}</tr></thead><tbody>{items.map((item) => <tr key={item.id}><td><strong>{item.title}</strong><small>{item.summary}</small></td><td><code>{item.rule_id}</code></td><td><span className={`severity-pill ${item.severity}`}>{item.severity}</span></td><td><span className={`status-pill ${item.status}`}>{item.status.replace('_', ' ')}</span></td><td className="nowrap">{relativeTime(item.last_seen)}</td>{!compact && <td>{item.event_ids.length}</td>}{onSelect && <td><button className="row-review-button" onClick={() => onSelect(item)}>Review <span>→</span></button></td>}</tr>)}</tbody></table></div>;
 }
 
-function GraphPage({ token, refreshKey }: { token: string; refreshKey: number }) {
+function GraphPage({ token, refreshKey, onEvidence }: { token: string; refreshKey: number; onEvidence: (id: string) => void }) {
   const [graph, setGraph] = useState<GraphPayload | null>(null);
   const [selected, setSelected] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -181,17 +190,17 @@ function GraphPage({ token, refreshKey }: { token: string; refreshKey: number })
   const edgeCount = graph?.elements?.edges?.length ?? 0;
   const eventCount = graph?.stats?.event_count ?? 0;
 
-  return <><PageHeading eyebrow="RELATIONSHIP ANALYSIS / GRAPH EXPLORER" title="Identity graph" description="Explore relationships between identities, source addresses, devices, sessions and groups." action={<span className="panel-pill">NETWORKX Â· CYTOSCAPE</span>} />
-    <div className="graph-toolbar graph-toolbar-refined"><div className="graph-legend"><span><i className="user-dot"/>USER</span><span><i className="ip-dot"/>IP ADDRESS</span><span><i className="device-dot"/>DEVICE</span><span><i className="group-dot"/>GROUP</span><span><i className="session-dot"/>SESSION</span></div><span className="graph-hint">Select an item to inspect its details</span></div>
+  return <><PageHeading eyebrow="RELATIONSHIP ANALYSIS / GRAPH EXPLORER" title="Identity graph" description="Explore relationships between identities, source addresses, devices, sessions and groups."  />
+    <div className="graph-toolbar graph-toolbar-refined"><div className="graph-legend"><span><i className="user-dot"/>USER</span><span><i className="ip-dot"/>IP ADDRESS</span><span><i className="device-dot"/>DEVICE</span><span><i className="group-dot"/>GROUP</span><span><i className="session-dot"/>SESSION</span><span><i className="failed-edge" />FAILED LOGON</span></div><span className="graph-hint">Select an item to inspect its details</span></div>
     {loadError && <div className="graph-page-error" role="alert"><strong>Could not load identity graph</strong><span>{loadError}</span><button type="button" onClick={() => setAttempt((value) => value + 1)}>Retry graph request</button></div>}
-    <div className="graph-layout graph-layout-refined"><section className="panel graph-panel graph-panel-refined">{loading ? <div className="loading-state">Loading identity relationshipsâ€¦</div> : graph && nodeCount > 0 ? <IdentityGraph graph={graph} onSelect={setSelected}/> : !loadError ? <div className="empty-state"><div className="empty-mark">â—Ž</div><strong>No relationships to display</strong><span>Load the demo scenario or import identity events to build the graph.</span></div> : null}
+    <div className="graph-layout graph-layout-refined"><section className="panel graph-panel graph-panel-refined">{loading ? <div className="loading-state">Loading identity relationships…</div> : graph && nodeCount > 0 ? <Suspense fallback={<div className="loading-state">Loading graph controls…</div>}><IdentityGraph graph={graph} onSelect={setSelected}/></Suspense> : !loadError ? <div className="empty-state"><div className="empty-mark">◎</div><strong>No relationships to display</strong><span>Load the demo scenario or import identity events to build the graph.</span></div> : null}
       {graph && <div className="graph-stats"><span><strong>{nodeCount}</strong> ENTITIES</span><span><strong>{edgeCount}</strong> RELATIONSHIPS</span><span><strong>{eventCount}</strong> EVENTS SCANNED</span></div>}
     </section>
-    <aside className="panel graph-inspector graph-inspector-refined"><div className="eyebrow-text">INSPECTOR</div><h3>{selected ? String(selected.label || selected.relation || 'Selected element') : 'Relationship details'}</h3>{selected ? <div className="inspector-data">{Object.entries(selected).filter(([key]) => !['id', 'source', 'target'].includes(key)).map(([key, value]) => <div className="inspector-row" key={key}><span>{key.replaceAll('_', ' ')}</span><strong>{Array.isArray(value) ? value.length > 4 ? `${value.length} linked records` : value.join(', ') : String(value ?? 'â€”')}</strong></div>)}{Boolean(selected.source) && <div className="inspector-row"><span>source</span><strong>{String(selected.source)}</strong></div>}{Boolean(selected.target) && <div className="inspector-row"><span>target</span><strong>{String(selected.target)}</strong></div>}</div> : <p className="muted-copy">Select a node or relationship to inspect its attributes and linked evidence.</p>}<div className="inspector-note">A displayed relationship is an investigative lead, not proof of malicious activity.</div></aside></div>
+    <aside className="panel graph-inspector graph-inspector-refined"><div className="eyebrow-text">INSPECTOR</div><h3>{selected ? String(selected.label || selected.relation || 'Selected element') : 'Relationship details'}</h3>{selected ? <div className="inspector-data">{Object.entries(selected).filter(([key]) => !['id', 'source', 'target', 'event_ids'].includes(key)).map(([key, value]) => <div className="inspector-row" key={key}><span>{key.replaceAll('_', ' ')}</span><strong>{Array.isArray(value) ? value.length > 4 ? `${value.length} linked records` : value.join(', ') : String(value ?? '—')}</strong></div>)}{Boolean(selected.source) && <div className="inspector-row"><span>source</span><strong>{String(selected.source)}</strong></div>}{Boolean(selected.target) && <div className="inspector-row"><span>target</span><strong>{String(selected.target)}</strong></div>}</div> : <p className="muted-copy">Select a node or relationship to inspect its attributes and linked evidence.</p>}<EvidenceLinks ids={Array.isArray(selected?.event_ids) ? selected.event_ids.map(String) : []} onOpen={onEvidence} /><div className="inspector-note">A displayed relationship is an investigative lead, not proof of malicious activity.</div></aside></div>
   </>;
 }
 
-function DetectionsPage({ token, refreshKey, notify, onChanged }: { token: string; refreshKey: number; notify: (message: string) => void; onChanged: () => void }) {
+function DetectionsPage({ token, refreshKey, notify, onChanged, canEdit, onEvidence }: { canEdit: boolean; onEvidence: (id: string) => void; token: string; refreshKey: number; notify: (message: string) => void; onChanged: () => void }) {
   const [items, setItems] = useState<Detection[]>([]);
   const [filter, setFilter] = useState('all');
   const [selected, setSelected] = useState<Detection | null>(null);
@@ -206,31 +215,30 @@ function DetectionsPage({ token, refreshKey, notify, onChanged }: { token: strin
     <section className="panel"><DetectionTable items={filtered} onEmpty="No findings match this filter. Import event data or load the demo scenario." onSelect={setSelected} /><div className="detection-cards-mobile">{filtered.map((item) => <button className="detection-mobile-card" onClick={() => setSelected(item)} key={item.id}><div><span className={`severity-pill ${item.severity}`}>{item.severity}</span><code>{item.rule_id}</code></div><strong>{item.title}</strong><span>{item.summary}</span></button>)}</div>
     </section>
 
-    {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><div className="detail-modal" onClick={(e) => e.stopPropagation()}><button className="modal-close" onClick={() => setSelected(null)}>×</button><div className="eyebrow-text">{selected.rule_id} / DETECTION DETAIL</div><h2>{selected.title}</h2><div className="detail-badges"><span className={`severity-pill ${selected.severity}`}>{selected.severity}</span><span className={`status-pill ${selected.status}`}>{selected.status}</span></div><p>{selected.summary}</p><h4>Why this was flagged</h4><div className="explanation-box">{String(selected.explanation.matched_condition || 'Rule condition matched.')}</div><h4>Entities in scope</h4><div className="entity-chip-list">{Object.entries(selected.entities).map(([key, value]) => <span key={key}><small>{key.replaceAll('_', ' ')}</small>{Array.isArray(value) ? value.join(', ') : String(value ?? '—')}</span>)}</div><h4>MITRE ATT&CK references</h4><div className="entity-chip-list">{selected.mitre_techniques.map((technique) => <span key={technique}><small>TECHNIQUE</small>{technique}</span>)}</div><h4>Analyst caution</h4><p className="muted-copy">{String(selected.explanation.false_positive_notes || 'Validate each finding against the source environment.')}</p><div className="modal-actions"><button className="secondary-button" disabled={busy} onClick={() => updateStatus(selected, 'dismissed')}>Dismiss</button><button className="secondary-button" disabled={busy} onClick={() => updateStatus(selected, 'resolved')}>Resolve</button><button className="primary-button" disabled={busy} onClick={() => createCase(selected)}>Create investigation →</button></div></div></div>}
+    {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><div className="detail-modal" onClick={(e) => e.stopPropagation()}><button className="modal-close" onClick={() => setSelected(null)}>×</button><div className="eyebrow-text">{selected.rule_id} / DETECTION DETAIL</div><h2>{selected.title}</h2><div className="detail-badges"><span className={`severity-pill ${selected.severity}`}>{selected.severity}</span><span className={`status-pill ${selected.status}`}>{selected.status}</span></div><p>{selected.summary}</p><h4>Why this was flagged</h4><div className="explanation-box">{String(selected.explanation.matched_condition || 'Rule condition matched.')}</div><h4>Entities in scope</h4><div className="entity-chip-list">{Object.entries(selected.entities).map(([key, value]) => <span key={key}><small>{key.replaceAll('_', ' ')}</small>{Array.isArray(value) ? value.join(', ') : String(value ?? '—')}</span>)}</div><h4>MITRE ATT&CK references</h4><div className="entity-chip-list">{selected.mitre_techniques.map((technique) => <span key={technique}><small>TECHNIQUE</small>{technique}</span>)}</div><h4>Analyst caution</h4><p className="muted-copy">{String(selected.explanation.false_positive_notes || 'Validate each finding against the source environment.')}</p><EvidenceLinks ids={selected.event_ids} onOpen={onEvidence} />{canEdit && <div className="modal-actions"><button className="secondary-button" disabled={busy} onClick={() => updateStatus(selected, 'dismissed')}>Dismiss</button><button className="secondary-button" disabled={busy} onClick={() => updateStatus(selected, 'resolved')}>Resolve</button><button className="primary-button" disabled={busy} onClick={() => createCase(selected)}>Create investigation →</button></div>}</div></div>}
   </>;
 }
 
-function EventsPage({ token, notify }: { token: string; notify: (message: string) => void }) {
+function EventsPage({ token, notify, canEdit, onEvidence }: { canEdit: boolean; onEvidence: (id: string) => void; token: string; notify: (message: string) => void }) {
   const [items, setItems] = useState<SecurityEvent[]>([]);
   const [search, setSearch] = useState('');
   const [outcome, setOutcome] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [selected, setSelected] = useState<SecurityEvent | null>(null);
   const load = useCallback(async () => { setLoading(true); try { const params = new URLSearchParams(); if (search) params.set('search', search); if (outcome) params.set('outcome', outcome); const result = await api<{ items: SecurityEvent[]; total: number }>(`/events?${params}`, token); setItems(result.items); } catch (e) { notify(e instanceof Error ? e.message : 'Unable to load events'); } finally { setLoading(false); } }, [token, search, outcome, notify]);
   useEffect(() => { const t = window.setTimeout(load, 180); return () => window.clearTimeout(t); }, [load]);
   const upload = async () => { if (!file) return; setUploading(true); try { const form = new FormData(); form.append('file', file); const result = await api<{ accepted_events: number; duplicates: number; errors: number; detection_processing: string }>('/ingestion/upload', token, { method: 'POST', body: form }); notify(`Imported ${result.accepted_events} events · ${result.duplicates} duplicates · ${result.errors} invalid`); setFile(null); await load(); } catch (e) { notify(e instanceof Error ? e.message : 'Import failed'); } finally { setUploading(false); } };
-  return <><PageHeading eyebrow="TELEMETRY / SOURCE EVENT EXPLORER" title="Event explorer" description="Inspect normalized security records and import Windows, JSON, JSONL or CSV evidence." action={<span className="panel-pill">MAX 10 MB / FILE</span>} />
-    <section className="panel ingest-panel"><div className="ingest-copy"><div className="upload-icon">⇧</div><div><strong>Import evidence file</strong><span>Original uploads are retained in PostgreSQL and SHA-256 hashed. Supported: JSON, JSONL, CSV, EVTX.</span></div></div><div className="upload-controls"><label className="file-picker">{file ? file.name : 'Choose file'}<input type="file" accept=".json,.jsonl,.csv,.evtx" onChange={(e) => setFile(e.target.files?.[0] || null)}/></label><button className="primary-button" disabled={!file || uploading} onClick={upload}>{uploading ? 'Importing…' : 'Import & analyze'}</button></div></section>
+  return <><PageHeading eyebrow="TELEMETRY / SOURCE EVENT EXPLORER" title="Event explorer" description="Search normalized security records and inspect their original payloads." />
+    {canEdit && <section className="panel ingest-panel"><div className="ingest-copy"><div className="upload-icon">⇧</div><div><strong>Import evidence file</strong><span>Original uploads are retained in PostgreSQL and SHA-256 hashed. Supported: JSON, JSONL, CSV, EVTX.</span></div></div><div className="upload-controls"><label className="file-picker">{file ? file.name : 'Choose file'}<input type="file" accept=".json,.jsonl,.csv,.evtx" onChange={(e) => setFile(e.target.files?.[0] || null)}/></label><button className="primary-button" disabled={!file || uploading} onClick={upload}>{uploading ? 'Importing…' : 'Import & analyze'}</button></div></section>}
     <section className="panel events-panel"><div className="panel-heading"><div><div className="eyebrow-text">NORMALIZED RECORDS</div><h3>Security events</h3><p>Search across identities, source addresses, hosts and groups.</p></div><div className="table-controls"><input className="search-input" placeholder="Search events…" value={search} onChange={(e) => setSearch(e.target.value)}/><select value={outcome} onChange={(e) => setOutcome(e.target.value)}><option value="">All outcomes</option><option value="success">Success</option><option value="failure">Failure</option><option value="unknown">Unknown</option></select></div></div>
-      {loading ? <div className="loading-state">Loading event records…</div> : <div className="table-scroll"><table className="data-table"><thead><tr><th>EVENT</th><th>IDENTITY</th><th>SOURCE</th><th>DEVICE</th><th>OUTCOME</th><th>TIME</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} onClick={() => setSelected(item)} className="clickable-row"><td><strong>Windows {item.event_code}</strong><small>{item.category.replaceAll('_', ' ')}</small></td><td>{item.actor_user || item.target_user || '—'}{item.target_user && item.actor_user && item.target_user !== item.actor_user ? <small>Target: {item.target_user}</small> : null}</td><td><code>{item.source_ip || '—'}</code></td><td>{item.hostname || '—'}</td><td><span className={`outcome-pill ${item.outcome}`}>{item.outcome}</span></td><td className="nowrap">{formatTime(item.occurred_at)}</td></tr>)}</tbody></table>{!items.length && <div className="empty-state"><strong>No events found</strong><span>Load the demo scenario or import a security-event file.</span></div>}</div>}
+      {loading ? <div className="loading-state">Loading event records…</div> : <div className="table-scroll"><table className="data-table"><thead><tr><th>EVENT</th><th>IDENTITY</th><th>SOURCE</th><th>DEVICE</th><th>OUTCOME</th><th>TIME</th></tr></thead><tbody>{items.map((item) => <tr key={item.id}><td><button className="text-button evidence-event-button" onClick={() => onEvidence(item.id)}>Windows {item.event_code}</button><small>{item.category.replaceAll('_', ' ')}</small></td><td>{item.actor_user || item.target_user || '—'}{item.target_user && item.actor_user && item.target_user !== item.actor_user ? <small>Target: {item.target_user}</small> : null}</td><td><code>{item.source_ip || '—'}</code></td><td>{item.hostname || '—'}</td><td><span className={`outcome-pill ${item.outcome}`}>{item.outcome}</span></td><td className="nowrap">{formatTime(item.occurred_at)}</td></tr>)}</tbody></table>{!items.length && <div className="empty-state"><strong>No events found</strong><span>Load the demo scenario or import a security-event file.</span></div>}</div>}
     </section>
-    {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><div className="detail-modal event-detail" onClick={(e) => e.stopPropagation()}><button className="modal-close" onClick={() => setSelected(null)}>×</button><div className="eyebrow-text">RAW EVENT / {selected.event_code}</div><h2>Event evidence</h2><div className="event-facts"><span>Time<strong>{formatTime(selected.occurred_at)}</strong></span><span>Source<strong>{selected.source_ip || '—'}</strong></span><span>Host<strong>{selected.hostname || '—'}</strong></span></div><pre className="raw-json">{JSON.stringify(selected.raw_payload, null, 2)}</pre><div className="hash-row"><span>Source artifact SHA-256</span><code>{selected.source_file_hash || 'Not available'}</code></div></div></div>}
+
   </>;
 }
 
-function InvestigationsPage({ token, refreshKey, notify }: { token: string; refreshKey: number; notify: (message: string) => void }) {
+function InvestigationsPage({ token, refreshKey, notify, canEdit, preview, onEvidence }: { canEdit: boolean; preview: boolean; onEvidence: (id: string) => void; token: string; refreshKey: number; notify: (message: string) => void }) {
   const [items, setItems] = useState<Investigation[]>([]);
   const [selected, setSelected] = useState<string>('');
   const [detail, setDetail] = useState<(Investigation & { detections: Detection[]; events: SecurityEvent[] }) | null>(null);
@@ -243,8 +251,46 @@ function InvestigationsPage({ token, refreshKey, notify }: { token: string; refr
   const exportReport = async () => { if (!selected) return; try { const response = await fetch(`/api/v1/investigations/${selected}/report`, { headers: { Authorization: `Bearer ${token}` } }); if (!response.ok) throw new Error('Report export failed'); const blob = await response.blob(); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `authweave-${selected.slice(0, 8)}-report.json`; a.click(); URL.revokeObjectURL(url); notify('Integrity-manifest report exported.'); } catch (e) { notify(e instanceof Error ? e.message : 'Export failed'); } };
   return <><PageHeading eyebrow="CASE MANAGEMENT / ANALYST WORKSPACE" title="Investigations" description="Group detections into cases, document analyst decisions and export evidence-backed reports." action={<span className="panel-pill">{items.length} CASES</span>} />
     <div className="investigation-layout"><section className="panel case-list"><div className="panel-heading"><div><div className="eyebrow-text">CASE REGISTER</div><h3>All investigations</h3></div></div>{items.map((item) => <button className={`case-item ${selected === item.id ? 'active' : ''}`} onClick={() => setSelected(item.id)} key={item.id}><div className={`case-priority ${item.priority}`} /><div><strong>{item.title}</strong><span>{item.status.replace('_', ' ')} · {item.detection_ids.length} linked detections</span><small>{relativeTime(item.updated_at)}</small></div></button>)}{!items.length && <div className="empty-state"><strong>No investigations yet</strong><span>Create a case from a detection's detail view.</span></div>}</section>
-      <section className="panel case-detail">{detail ? <><div className="case-detail-top"><div><div className="eyebrow-text">CASE / {detail.id.slice(0, 8).toUpperCase()}</div><h2>{detail.title}</h2><div className="detail-badges"><span className={`status-pill ${detail.status}`}>{detail.status.replace('_', ' ')}</span><span className={`severity-pill ${detail.priority}`}>{detail.priority} priority</span></div></div><button className="secondary-button" onClick={exportReport}>↓ Export report</button></div><p className="case-description">{detail.description || 'No case description provided.'}</p><div className="case-section-title">LINKED DETECTIONS <span>{detail.detections.length}</span></div>{detail.detections.map((detection) => <div className="linked-detection" key={detection.id}><span className={`severity-pill ${detection.severity}`}>{detection.severity}</span><div><strong>{detection.title}</strong><small>{detection.rule_id} · {detection.event_ids.length} evidence events</small></div></div>)}<div className="case-section-title">EVENT TIMELINE <span>{detail.events.length}</span></div><div className="timeline">{detail.events.map((event) => <div className="timeline-item" key={event.id}><i className={event.outcome} /><div><strong>Event {event.event_code} · {event.actor_user || event.target_user || 'Unknown identity'}</strong><span>{event.source_ip || 'No source IP'} · {event.hostname || 'No host'}</span></div><time>{formatTime(event.occurred_at)}</time></div>)}</div><div className="case-section-title">ANALYST NOTES <span>{detail.notes.length}</span></div><div className="note-list">{detail.notes.map((item, index) => <div className="note-item" key={index}><strong>{item.author}</strong><span>{item.body}</span><small>{formatTime(item.created_at)}</small></div>)}</div><div className="note-composer"><textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add an investigation note…" rows={2}/><button className="primary-button" disabled={!note.trim() || busy} onClick={() => update({ note })}>Add note</button></div><div className="case-footer-actions"><label>Status<select value={detail.status} onChange={(e) => update({ status: e.target.value })}><option value="open">Open</option><option value="in_progress">In progress</option><option value="closed">Closed</option></select></label><label>Priority<select value={detail.priority} onChange={(e) => update({ priority: e.target.value })}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label></div></> : <div className="empty-state"><div className="empty-mark">⌕</div><strong>Select an investigation</strong><span>Choose a case from the register to inspect linked evidence and analyst notes.</span></div>}</section></div>
+      <section className="panel case-detail">{detail ? <><div className="case-detail-top"><div><div className="eyebrow-text">CASE / {detail.id.slice(0, 8).toUpperCase()}</div><h2>{detail.title}</h2><div className="detail-badges"><span className={`status-pill ${detail.status}`}>{detail.status.replace('_', ' ')}</span><span className={`severity-pill ${detail.priority}`}>{detail.priority} priority</span></div></div>{!preview && <button className="secondary-button" onClick={exportReport}>↓ Export report</button>}</div><p className="case-description">{detail.description || 'No case description provided.'}</p><div className="case-section-title">LINKED DETECTIONS <span>{detail.detections.length}</span></div>{detail.detections.map((detection) => <div className="linked-detection" key={detection.id}><span className={`severity-pill ${detection.severity}`}>{detection.severity}</span><div><strong>{detection.title}</strong><small>{detection.rule_id} · {detection.event_ids.length} evidence events</small></div></div>)}<div className="case-section-title">EVENT TIMELINE <span>{detail.events.length}</span></div><div className="timeline">{detail.events.map((event) => <div className="timeline-item" key={event.id}><i className={event.outcome} /><div><button className="text-button evidence-event-button" onClick={() => onEvidence(event.id)}>Event {event.event_code} · {event.actor_user || event.target_user || 'Unknown identity'}</button><span>{event.source_ip || 'No source IP'} · {event.hostname || 'No host'}</span></div><time>{formatTime(event.occurred_at)}</time></div>)}</div><div className="case-section-title">ANALYST NOTES <span>{detail.notes.length}</span></div><div className="note-list">{detail.notes.map((item, index) => <div className="note-item" key={index}><strong>{item.author}</strong><span>{item.body}</span><small>{formatTime(item.created_at)}</small></div>)}</div>{canEdit && <><div className="note-composer"><textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add an investigation note…" rows={2}/><button className="primary-button" disabled={!note.trim() || busy} onClick={() => update({ note })}>Add note</button></div><div className="case-footer-actions"><label>Status<select value={detail.status} onChange={(e) => update({ status: e.target.value })}><option value="open">Open</option><option value="in_progress">In progress</option><option value="closed">Closed</option></select></label><label>Priority<select value={detail.priority} onChange={(e) => update({ priority: e.target.value })}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label></div></>}</> : <div className="empty-state"><div className="empty-mark">⌕</div><strong>Select an investigation</strong><span>Choose a case from the register to inspect linked evidence and analyst notes.</span></div>}</section></div>
   </>;
+}
+
+function EvidenceLinks({ ids, onOpen }: { ids: string[]; onOpen: (id: string) => void }) {
+  if (!ids.length) return null;
+  return <div className="evidence-links"><h4>Source events</h4><ul>
+    {ids.map((id, index) => <li key={id}><button className="text-button" onClick={() => onOpen(id)}>
+      Event {index + 1} <code>{id.slice(0, 8)}</code>
+    </button></li>)}
+  </ul></div>;
+}
+
+function EventEvidence({ id, token, onClose }: { id: string; token: string; onClose: () => void }) {
+  const [event, setEvent] = useState<SecurityEvent | null>(null);
+  const [error, setError] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+    let active = true;
+    api<SecurityEvent>(`/events/${encodeURIComponent(id)}`, token)
+      .then(value => { if (active) setEvent(value); })
+      .catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [id, token]);
+
+  return <dialog ref={dialog} className="detail-modal event-detail evidence-dialog"
+    aria-labelledby="event-heading" onCancel={e => { e.preventDefault(); onClose(); }}>
+    <button className="modal-close" aria-label="Close event evidence" onClick={onClose}>×</button>
+    <h2 id="event-heading">Event evidence{event && ` · Windows ${event.event_code}`}</h2>
+    {error ? <p role="alert">{error}</p> : event ? <>
+      <div className="event-facts">
+        <span>Outcome<strong>{event.outcome}</strong></span>
+        <span>Time<strong>{formatTime(event.occurred_at)}</strong></span>
+        <span>Host<strong>{event.hostname || '—'}</strong></span>
+      </div>
+      <pre className="raw-json">{JSON.stringify(event.raw_payload, null, 2)}</pre>
+      <div className="hash-row"><span>Source artifact SHA-256</span><code>{event.source_file_hash || 'Not available'}</code></div>
+    </> : <p role="status">Loading event evidence…</p>}
+  </dialog>;
 }
 
 function EvidencePage({ token, refreshKey, notify }: { token: string; refreshKey: number; notify: (message: string) => void }) {
