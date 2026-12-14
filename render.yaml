@@ -10,7 +10,7 @@ services:
     region: singapore
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    dockerCommand: web
+    # Use the Dockerfile's CMD ("web") together with its ENTRYPOINT script.
     healthCheckPath: /healthz
     autoDeployTrigger: commit
     envVars:
