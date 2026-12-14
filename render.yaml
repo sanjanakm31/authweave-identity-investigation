@@ -1,5 +1,7 @@
-# Render Blueprint. The web service can run the product without Redis/Celery;
-# ingestion and detection execute synchronously when CELERY_BROKER_URL is absent.
+# Render Blueprint for a free portfolio deployment.
+# PostgreSQL is hosted separately on Neon Free; add its pooled connection string
+# as DATABASE_URL in the Render service environment.
+# Detection runs synchronously when CELERY_BROKER_URL is not configured.
 services:
   - type: web
     name: authweave
@@ -17,9 +19,7 @@ services:
       - key: PORT
         value: 10000
       - key: DATABASE_URL
-        fromDatabase:
-          name: authweave-db
-          property: connectionString
+        sync: false
       - key: SECRET_KEY
         generateValue: true
       - key: EVIDENCE_SIGNING_SECRET
@@ -32,12 +32,3 @@ services:
         value: 10485760
       - key: LOG_LEVEL
         value: INFO
-
-databases:
-  # Persistent free-plan databases expire after 30 days. This paid small plan
-  # avoids that expiry; check current Render pricing before provisioning.
-  - name: authweave-db
-    databaseName: authweave
-    user: authweave
-    plan: 0.1c-256mb
-    region: singapore
